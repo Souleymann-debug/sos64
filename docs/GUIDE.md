@@ -28,6 +28,8 @@ os64/
 │   ├── pic.c/.h        PIC 8259 : remappage des IRQ sur 32-47, EOI (+ relais via le LAPIC)
 │   ├── pit.c/.h        Timer PIT à 100 Hz, attendre_ms()
 │   ├── clavier.c/.h    Clavier PS/2 AZERTY (IRQ 1) et file d'entrée partagée avec le port série
+│   ├── tache.c/.h      Ordonnanceur round-robin préemptif : création, dormir, fin de tâche
+│   ├── contexte.S      Changement de contexte (bascule de pile) et trampoline des tâches neuves
 │   ├── fb.c/.h         Console texte dessinée pixel par pixel dans le framebuffer
 │   ├── font8x8.h       Police bitmap 8x8 (domaine public)
 │   ├── kprintf.c/.h    Un printf minimal (%s %c %d %u %x %p, préfixe l)
@@ -302,5 +304,7 @@ Détails : <https://wiki.osdev.org/GCC_Cross-Compiler>.
 5. ~~**Tas du noyau**~~ : fait (`src/kheap.c`). Tests : `make run TEST=kheap` (ou `debordement`).
 6. ~~**Interruptions matérielles**~~ : fait avec le PIC 8259, le timer PIT et le clavier PS/2.
    Tape dans la fenêtre QEMU (clavier AZERTY) ou dans le terminal (port série).
-7. **Multitâche** : plusieurs tâches noyau qui se partagent le CPU à chaque tic du timer.
-8. **APIC** à la place du PIC (indispensable pour le multi-cœurs).
+7. ~~**Multitâche**~~ : fait (`src/tache.c`, `src/contexte.S`), tâches noyau préemptées à chaque tic.
+8. **Mini-shell** : lire des lignes au clavier et exécuter des commandes (`aide`, `ps`, `mem`...).
+9. **APIC** à la place du PIC (indispensable pour le multi-cœurs).
+10. **Mode utilisateur (ring 3)** et appels système.

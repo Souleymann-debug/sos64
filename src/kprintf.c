@@ -34,6 +34,13 @@ static void afficher_nombre(uint64_t n, unsigned base) {
 }
 
 void kprintf(const char *fmt, ...) {
+    /* "Verrou" : on coupe les interruptions pendant tout l'affichage. Sinon
+     * le timer pourrait donner la main à une autre tâche au milieu d'une
+     * ligne, et les deux textes (et la position du curseur) se mélangeraient.
+     * Suffisant sur un seul cœur ; en multi-cœurs il faudra un vrai spinlock. */
+    uint64_t rflags;
+    __asm__ volatile ("pushfq; popq %0; cli" : "=r"(rflags) : : "memory");
+
     va_list args;
     va_start(args, fmt);
 
@@ -86,4 +93,5 @@ void kprintf(const char *fmt, ...) {
         }
     }
     va_end(args);
+    if (rflags & (1 << 9)) __asm__ volatile ("sti" : : : "memory");
 }
