@@ -74,6 +74,12 @@ ISR_AVEC_CODE 29    /* #VC                                 */
 ISR_AVEC_CODE 30    /* #SX Sécurité                        */
 ISR_SANS_CODE 31
 
+/* Les 16 interruptions MATÉRIELLES (IRQ 0 à 15), que le PIC envoie sur les
+ * vecteurs 32 à 47 après remappage (voir pic.c). Aucune n'a de code d'erreur. */
+.irp n, 32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47
+ISR_SANS_CODE \n
+.endr
+
 /*
  * Partie commune. À l'entrée, la pile contient (du haut vers le bas) :
  *   vecteur, code d'erreur, RIP, CS, RFLAGS, RSP, SS
@@ -104,7 +110,7 @@ isr_commun:
      * comme l'exige l'ABI System V. */
     movq %rsp, %rdi          /* 1er argument = pointeur vers le cadre */
     cld                      /* L'ABI exige le drapeau de direction à 0 */
-    call gestionnaire_exception
+    call gestionnaire_interruption
 
     popq %r15
     popq %r14
@@ -124,11 +130,11 @@ isr_commun:
     addq $16, %rsp           /* On retire vecteur + code d'erreur */
     iretq                    /* Retour là où l'exception a eu lieu */
 
-/* Table des adresses des 32 trampolines, lue par idt.c. */
+/* Table des adresses des 48 trampolines (32 exceptions + 16 IRQ), lue par idt.c. */
 .section .rodata
 .global table_isr
 table_isr:
-.irp n, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
+.irp n, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47
     .quad isr\n
 .endr
 

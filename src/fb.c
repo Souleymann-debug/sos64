@@ -83,6 +83,11 @@ void fb_putc(char c) {
     if (c == '\n') {
         colonne = 0;
         ligne++;
+    } else if (c == '\b') {
+        /* Retour arrière : on recule d'une case et on l'efface. */
+        if (colonne > 0) colonne--;
+        else if (ligne > 0) { ligne--; colonne = nb_colonnes - 1; }
+        dessiner_car(' ', colonne, ligne);
     } else {
         dessiner_car(c, colonne, ligne);
         if (++colonne >= nb_colonnes) { colonne = 0; ligne++; }
