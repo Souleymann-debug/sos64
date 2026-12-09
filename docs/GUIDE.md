@@ -20,6 +20,8 @@ os64/
 │   ├── kernel.c        Point d'entrée kmain() + les "requêtes" Limine
 │   ├── serial.c/.h     Pilote du port série COM1 (notre console de debug)
 │   ├── gdt.c/.h        Notre GDT (segments ring 0 / ring 3) et notre TSS (piles d'interruption)
+│   ├── idt.c/.h        L'IDT et le gestionnaire C qui affiche un rapport d'exception
+│   ├── isr.S           Trampolines assembleur des 32 exceptions (sauvegarde des registres, iretq)
 │   ├── fb.c/.h         Console texte dessinée pixel par pixel dans le framebuffer
 │   ├── font8x8.h       Police bitmap 8x8 (domaine public)
 │   ├── kprintf.c/.h    Un printf minimal (%s %c %d %u %x %p, préfixe l)
@@ -250,6 +252,8 @@ Détails : <https://wiki.osdev.org/GCC_Cross-Compiler>.
 ## 7. Déboguer
 
 - **Le port série d'abord.** Si l'écran reste noir, regarde le terminal.
+- **Une exception** affiche maintenant un rapport (vecteur, registres, adresse fautive).
+  Pour savoir quelle ligne de C correspond à `RIP` : `addr2line -f -e build/kernel.elf 0xffffffff80001b9c`.
 - **Triple fault** (QEMU s'arrête ou redémarre) : `make run QEMU_EXTRA="-d int,cpu_reset"`
   affiche chaque exception avec l'état des registres. Cherche `v=0e` (page fault),
   `v=0d` (general protection), `v=06` (instruction invalide).
@@ -284,8 +288,8 @@ Détails : <https://wiki.osdev.org/GCC_Cross-Compiler>.
 ## 9. Prochaines étapes, dans l'ordre que je te conseille
 
 1. ~~**GDT + TSS à toi**~~ : fait (`src/gdt.c`).
-2. **IDT + gestionnaires d'exceptions** : afficher "Page fault à l'adresse X" au
-   lieu d'un triple fault. Ça change complètement le confort de développement.
+2. ~~**IDT + gestionnaires d'exceptions**~~ : fait (`src/idt.c`, `src/isr.S`).
+   Pour les voir en action : `make run TEST=div` (ou `pf`, `ud`, `gp`, `pile`).
 3. **Allocateur de pages physiques** (bitmap ou liste libre) à partir de la carte mémoire.
 4. **Pagination à toi** : tes propres tables, en t'aidant de la HHDM.
 5. **Tas du noyau** (`kmalloc` / `kfree`).

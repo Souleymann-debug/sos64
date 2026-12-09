@@ -18,6 +18,7 @@
 #include "fb.h"
 #include "kprintf.h"
 #include "gdt.h"
+#include "idt.h"
 
 /* ------------------------------------------------------------------------
  * Les requêtes Limine
@@ -93,6 +94,40 @@ static const char *nom_type_memoire(uint64_t type) {
     }
 }
 
+/*
+ * Exceptions volontaires, pour voir le gestionnaire en action.
+ * Choisies à la compilation : make run TEST=div   (ou pf, ud, gp, pile)
+ */
+static void declencher_test(void) {
+#if defined(TEST_div)
+    kprintf("\nTEST : division par zero...\n");
+    volatile int zero = 0;          /* volatile : sinon le compilateur refuse/optimise */
+    volatile int r = 42 / zero;
+    (void)r;
+#elif defined(TEST_pf)
+    kprintf("\nTEST : ecriture a une adresse non mappee...\n");
+    *(volatile uint64_t *)0xdead0000 = 1;
+#elif defined(TEST_ud)
+    kprintf("\nTEST : instruction invalide (ud2)...\n");
+    __asm__ volatile ("ud2");
+#elif defined(TEST_gp)
+    kprintf("\nTEST : adresse non canonique...\n");
+    /* En x86_64, les bits 48-63 d'une adresse doivent recopier le bit 47.
+     * 0x8000000000000000 viole cette règle -> #GP (et non #PF). */
+    *(volatile uint64_t *)0x8000000000000000ul = 1;
+#elif defined(TEST_pile)
+    kprintf("\nTEST : pile cassee -> double fault...\n");
+    /* On fait pointer RSP vers une zone non mappée, puis on empile.
+     * 1. le PUSH provoque un #PF ;
+     * 2. pour traiter le #PF, le CPU doit empiler... sur la même pile
+     *    cassée -> nouveau #PF pendant le traitement du premier ;
+     * 3. le CPU déclare un double fault, qui utilise la pile IST1 du TSS
+     *    (saine) : le gestionnaire peut quand même s'exécuter.
+     * Sans IST, on aurait un 3e défaut -> triple fault -> redémarrage. */
+    __asm__ volatile ("movq $0xdead0000, %rsp; pushq %rax");
+#endif
+}
+
 /* Le point d'entrée (voir ENTRY(kmain) dans linker.ld). */
 void kmain(void) {
     serial_init();   /* En tout premier : c'est notre filet de sécurité. */
@@ -140,6 +175,13 @@ void kmain(void) {
     __asm__ volatile ("str %0" : "=r"(tr));
     kprintf("GDT chargee : CS=0x%x SS=0x%x TR=0x%x (attendu 0x8 0x10 0x28)\n", cs, ss, tr);
 
+    /* L'IDT : à partir d'ici, une erreur affiche un rapport au lieu de
+     * redémarrer la machine (triple fault). */
+    idt_init();
+    kprintf("IDT chargee : 32 exceptions gerees.\n");
+    __asm__ volatile ("int3");   /* Test : le gestionnaire doit revenir ici. */
+    kprintf("Retour apres int3 : OK.\n");
+
     if (requete_fb.response != NULL && requete_fb.response->framebuffer_count > 0) {
         struct limine_framebuffer *fb = requete_fb.response->framebuffers[0];
         kprintf("Framebuffer : %lux%lu, %u bits/pixel, a %p\n",
@@ -157,6 +199,8 @@ void kmain(void) {
         }
         kprintf("Memoire utilisable : %lu Mio\n", total_utilisable / (1024 * 1024));
     }
+
+    declencher_test();
 
     fb_set_couleur(0xFF, 0xD0, 0x60);
     kprintf("\nFin de kmain : le CPU est mis en pause.\n");
