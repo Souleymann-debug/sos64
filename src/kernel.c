@@ -21,6 +21,7 @@
 #include "idt.h"
 #include "pmm.h"
 #include "vmm.h"
+#include "kheap.h"
 
 /* ------------------------------------------------------------------------
  * Les requêtes Limine
@@ -145,9 +146,42 @@ static void demo_vmm(void) {
     kprintf("Apres vmm_unmap, traduction : 0x%lx (non mappee)\n", vmm_traduire(ADRESSE_DEMO));
 }
 
+/* Démonstration du tas : allocations de tailles variées, réutilisation, fusion. */
+static void demo_kheap(void) {
+    char *a = kmalloc(10);
+    uint64_t *b = kmalloc(100 * sizeof(uint64_t));
+    char *c = kmalloc(5000);
+    kprintf("kmalloc(10)=%p  kmalloc(800)=%p  kmalloc(5000)=%p\n", a, (void *)b, c);
+
+    for (int i = 0; i < 100; i++) b[i] = (uint64_t)i * i;
+    kprintf("b[99] = %lu (attendu 9801)\n", b[99]);
+
+    kfree(b);                    /* Libère le bloc du milieu...              */
+    char *d = kmalloc(200);      /* ...qui est réutilisé par un plus petit.  */
+    kprintf("Apres kfree(b), kmalloc(200)=%p (%s)\n", d,
+            (void *)d == (void *)b ? "meme place que b" : "ailleurs");
+    kheap_stats();
+
+    kfree(a);
+    kfree(c);
+    kfree(d);
+    kfree(d);                    /* Volontaire : doit être détecté. */
+    kheap_stats();               /* Tout doit être refusionné en un seul bloc libre. */
+    kprintf("Verification du tas : %s\n", kheap_verifier() ? "OK" : "CORROMPU");
+}
+
+/* Générateur pseudo-aléatoire minuscule (xorshift64), pour les tests. */
+__attribute__((unused)) static uint64_t aleatoire(void) {
+    static uint64_t etat = 0x9E3779B97F4A7C15ul;
+    etat ^= etat << 13;
+    etat ^= etat >> 7;
+    etat ^= etat << 17;
+    return etat;
+}
+
 /*
  * Exceptions volontaires, pour voir le gestionnaire en action.
- * Choisies à la compilation : make run TEST=div   (ou pf, ud, gp, pile, pmm, unmap, rodata, nx)
+ * Choisies à la compilation : make run TEST=div   (ou pf, ud, gp, pile, pmm, unmap, rodata, nx, kheap, debordement)
  */
 static void declencher_test(void) {
 #if defined(TEST_div)
@@ -201,6 +235,39 @@ static void declencher_test(void) {
     kprintf("\nTEST : execution de donnees (page NX)...\n");
     static uint8_t code[] = { 0xC3 };       /* 0xC3 = instruction RET */
     ((void (*)(void))code)();               /* .data est NX : interdit d'exécuter */
+#elif defined(TEST_kheap)
+    /* Test de stress : 20 000 opérations aléatoires sur 64 emplacements.
+     * Chaque bloc est rempli d'un motif qu'on vérifie avant de le libérer :
+     * si deux blocs se chevauchaient, le motif serait abîmé. */
+    kprintf("\nTEST : stress du tas (20000 operations aleatoires)...\n");
+    enum { N = 64 };
+    static uint8_t *ptrs[N];
+    static uint64_t tailles[N];
+    uint64_t erreurs = 0;
+    for (int op = 0; op < 20000; op++) {
+        int i = (int)(aleatoire() % N);
+        if (ptrs[i] == NULL) {
+            tailles[i] = 1 + aleatoire() % (aleatoire() % 4 == 0 ? 20000 : 300);
+            ptrs[i] = kmalloc(tailles[i]);
+            if (ptrs[i] == NULL) { erreurs++; continue; }
+            if ((uint64_t)ptrs[i] % 16 != 0) erreurs++;          /* Alignement */
+            for (uint64_t k = 0; k < tailles[i]; k++) ptrs[i][k] = (uint8_t)(i + k);
+        } else {
+            for (uint64_t k = 0; k < tailles[i]; k++)
+                if (ptrs[i][k] != (uint8_t)(i + k)) { erreurs++; break; }
+            kfree(ptrs[i]);
+            ptrs[i] = NULL;
+        }
+    }
+    for (int i = 0; i < N; i++) kfree(ptrs[i]);
+    kheap_stats();
+    kprintf("  Erreurs : %lu, verification du tas : %s\n", erreurs,
+            kheap_verifier() ? "OK" : "CORROMPU");
+#elif defined(TEST_debordement)
+    kprintf("\nTEST : debordement de tableau dans le tas...\n");
+    char *t = kmalloc(16);
+    for (int i = 0; i < 40; i++) t[i] = 'X';   /* 40 > 16 : on écrase le bloc suivant */
+    kprintf("  Verification du tas : %s\n", kheap_verifier() ? "OK" : "CORROMPU (detecte !)");
 #elif defined(TEST_pile)
     kprintf("\nTEST : pile cassee -> double fault...\n");
     /* On fait pointer RSP vers une zone non mappée, puis on empile.
@@ -303,6 +370,11 @@ void kmain(void) {
     kprintf("\nCR3 avant (tables de Limine) = 0x%lx\n", lire_cr3() & ~0xFFFul);
     vmm_init(requete_memmap.response, requete_adresse_noyau.response);
     demo_vmm();
+
+    /* --- Tas du noyau --- */
+    kprintf("\n");
+    kheap_init();
+    demo_kheap();
 
     declencher_test();
 
