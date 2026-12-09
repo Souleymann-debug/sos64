@@ -9,6 +9,9 @@
  */
 #include "serial.h"
 #include "io.h"
+#include "idt.h"
+#include "pic.h"
+#include "clavier.h"
 
 #define COM1 0x3F8   /* Adresse de base de COM1 dans l'espace des ports. */
 
@@ -43,14 +46,43 @@ bool serial_init(void) {
     return true;
 }
 
-void serial_putc(char c) {
-    if (!serial_ok) return;
-    if (c == '\n') serial_putc('\r');           /* Les terminaux attendent \r\n. */
+static void envoyer_octet(uint8_t octet) {
     while ((inb(COM1 + REG_LSR) & 0x20) == 0) { /* Attente active : tampon d'émission vide ? */
     }
-    outb(COM1 + REG_DONNEES, (uint8_t)c);
+    outb(COM1 + REG_DONNEES, octet);
+}
+
+void serial_putc(char c) {
+    if (!serial_ok) return;
+    if (c == '\n') {
+        envoyer_octet('\r');                     /* Les terminaux attendent \r\n. */
+    } else if (c == '\b') {
+        /* Un terminal recule le curseur sur \b mais n'efface rien :
+         * on recule, on écrit un espace par-dessus, puis on recule encore. */
+        envoyer_octet('\b');
+        envoyer_octet(' ');
+    }
+    envoyer_octet((uint8_t)c);
 }
 
 void serial_puts(const char *s) {
     while (*s) serial_putc(*s++);
+}
+
+/* IRQ 4 : un caractère est arrivé sur COM1 (tapé dans le terminal). */
+static void sur_reception(struct cadre_interruption *c) {
+    (void)c;
+    while (inb(COM1 + REG_LSR) & 0x01) {           /* Bit 0 : donnée disponible */
+        char car = (char)inb(COM1 + REG_DONNEES);
+        if (car == '\r') car = '\n';               /* Entrée envoie \r */
+        if (car == 0x7F) car = '\b';                /* Retour arrière envoie DEL */
+        entree_ajouter(car);
+    }
+}
+
+void serial_activer_reception(void) {
+    if (!serial_ok) return;
+    irq_installer(4, sur_reception);
+    outb(COM1 + REG_IER, 0x01);   /* Interruption "donnée reçue" ; OUT2 (MCR) déjà actif */
+    pic_demasquer(4);
 }

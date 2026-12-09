@@ -18,3 +18,7 @@ struct cadre_interruption {
 };
 
 void idt_init(void);
+
+/* Interruptions matérielles : on enregistre une fonction par IRQ (0 à 15). */
+typedef void (*gestionnaire_irq)(struct cadre_interruption *cadre);
+void irq_installer(uint8_t irq, gestionnaire_irq fonction);

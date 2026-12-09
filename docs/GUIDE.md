@@ -25,6 +25,9 @@ os64/
 │   ├── pmm.c/.h        Allocateur de pages physiques (bitmap, 1 bit par page de 4 Kio)
 │   ├── vmm.c/.h        Nos tables de pages (map/unmap/traduction, droits W^X par section)
 │   ├── kheap.c/.h      Le tas du noyau : kmalloc / kfree (blocs avec en-tête et pied)
+│   ├── pic.c/.h        PIC 8259 : remappage des IRQ sur 32-47, EOI (+ relais via le LAPIC)
+│   ├── pit.c/.h        Timer PIT à 100 Hz, attendre_ms()
+│   ├── clavier.c/.h    Clavier PS/2 AZERTY (IRQ 1) et file d'entrée partagée avec le port série
 │   ├── fb.c/.h         Console texte dessinée pixel par pixel dans le framebuffer
 │   ├── font8x8.h       Police bitmap 8x8 (domaine public)
 │   ├── kprintf.c/.h    Un printf minimal (%s %c %d %u %x %p, préfixe l)
@@ -297,4 +300,7 @@ Détails : <https://wiki.osdev.org/GCC_Cross-Compiler>.
 4. ~~**Pagination à toi**~~ : fait (`src/vmm.c`). Tests : `make run TEST=unmap` (ou `rodata`, `nx`).
    Reste à faire : récupérer la mémoire « bootloader récupérable » une fois qu'on n'en dépend plus.
 5. ~~**Tas du noyau**~~ : fait (`src/kheap.c`). Tests : `make run TEST=kheap` (ou `debordement`).
-6. **Interruptions matérielles** : APIC (ou PIC 8259 pour commencer), timer, clavier PS/2.
+6. ~~**Interruptions matérielles**~~ : fait avec le PIC 8259, le timer PIT et le clavier PS/2.
+   Tape dans la fenêtre QEMU (clavier AZERTY) ou dans le terminal (port série).
+7. **Multitâche** : plusieurs tâches noyau qui se partagent le CPU à chaque tic du timer.
+8. **APIC** à la place du PIC (indispensable pour le multi-cœurs).

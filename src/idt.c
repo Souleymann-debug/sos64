@@ -1,18 +1,20 @@
 /*
  * idt.c — L'IDT (Interrupt Descriptor Table) et le gestionnaire d'exceptions.
  *
- * L'IDT contient 256 "portes" (gates) de 16 octets. Pour l'instant, on ne
- * remplit que les 32 premières : les exceptions du processeur. Les autres
- * (interruptions matérielles, appels système) viendront plus tard.
+ * L'IDT contient 256 "portes" (gates) de 16 octets. On remplit les 32
+ * premières (exceptions du processeur) et les 16 suivantes (interruptions
+ * matérielles du PIC). Les autres (appels système...) viendront plus tard.
  *
  * Référence : Intel SDM vol. 3A, chapitre 6 "Interrupt and Exception Handling".
  */
 #include <stdint.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include "idt.h"
 #include "gdt.h"
 #include "kprintf.h"
 #include "fb.h"
+#include "pic.h"
 
 struct porte_idt {
     uint16_t adresse_basse;   /* bits 0-15 de l'adresse du gestionnaire     */
@@ -42,7 +44,8 @@ struct idtr {
 } __attribute__((packed));
 
 static struct porte_idt idt[256];
-extern const uint64_t table_isr[32];   /* Définie dans isr.S */
+extern const uint64_t table_isr[48];   /* Définie dans isr.S */
+static gestionnaire_irq gestionnaires_irq[16];
 
 static void definir_porte(uint8_t vecteur, uint64_t adresse, uint8_t ist) {
     idt[vecteur] = (struct porte_idt){
@@ -57,7 +60,7 @@ static void definir_porte(uint8_t vecteur, uint64_t adresse, uint8_t ist) {
 }
 
 void idt_init(void) {
-    for (uint8_t v = 0; v < 32; v++) {
+    for (uint8_t v = 0; v < 48; v++) {
         definir_porte(v, table_isr[v], 0);
     }
     /* Le double fault tourne sur sa propre pile (IST1, préparée dans gdt.c).
@@ -118,7 +121,36 @@ static void afficher_pile_appels(uint64_t rbp) {
     }
 }
 
-void gestionnaire_exception(struct cadre_interruption *c) {
+void irq_installer(uint8_t irq, gestionnaire_irq fonction) {
+    if (irq < 16) gestionnaires_irq[irq] = fonction;
+}
+
+static void gestionnaire_exception(struct cadre_interruption *c);
+
+/*
+ * Point d'entrée unique, appelé par isr_commun (isr.S) pour TOUS les vecteurs.
+ * On aiguille : 0-31 = exceptions du CPU, 32-47 = interruptions matérielles.
+ */
+void gestionnaire_interruption(struct cadre_interruption *c) {
+    if (c->vecteur < 32) {
+        gestionnaire_exception(c);
+        return;
+    }
+    uint8_t irq = (uint8_t)(c->vecteur - 32);
+
+    /* IRQ 7 et 15 peuvent être "fantômes" (spurious) : le PIC les signale
+     * mais aucun périphérique ne les a demandées. Il ne faut alors PAS
+     * envoyer d'EOI (sauf au maître pour une IRQ 15 fantôme). */
+    if (pic_irq_fantome(irq)) return;
+
+    if (gestionnaires_irq[irq] != NULL) gestionnaires_irq[irq](c);
+
+    /* "End Of Interrupt" : on prévient le PIC qu'on a fini. Sans ça, il
+     * n'enverra plus jamais d'interruption de priorité égale ou inférieure. */
+    pic_eoi(irq);
+}
+
+static void gestionnaire_exception(struct cadre_interruption *c) {
     /* Cas particulier : int3 n'est pas une erreur. C'est un point d'arrêt
      * volontaire, on peut reprendre l'exécution juste après. */
     if (c->vecteur == 3) {

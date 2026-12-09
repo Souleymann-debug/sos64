@@ -22,6 +22,9 @@
 #include "pmm.h"
 #include "vmm.h"
 #include "kheap.h"
+#include "pic.h"
+#include "pit.h"
+#include "clavier.h"
 
 /* ------------------------------------------------------------------------
  * Les requêtes Limine
@@ -281,6 +284,42 @@ static void declencher_test(void) {
 #endif
 }
 
+/*
+ * La "tâche inactive" (idle) : le CPU dort avec HLT, et chaque interruption
+ * (tic du timer, touche...) le réveille. On affiche alors ce qui a été tapé,
+ * puis on se rendort. C'est ainsi qu'un noyau ne gaspille pas le processeur.
+ */
+__attribute__((noreturn)) static void boucle_principale(void) {
+    fb_set_couleur(0xFF, 0xD0, 0x60);
+    kprintf("\nTape du texte (fenetre QEMU = clavier AZERTY, terminal = port serie) :\n> ");
+    fb_set_couleur(0xE0, 0xE0, 0xE0);
+
+    uint64_t derniere_seconde = 0;
+    for (;;) {
+        char c;
+        while (entree_lire(&c)) {
+            kprintf("%c", c);
+            if (c == '\n') kprintf("> ");
+        }
+        /* Toutes les 60 s, on prouve que le timer tourne toujours. */
+        uint64_t secondes = pit_ticks() / PIT_FREQUENCE;
+        if (secondes / 60 != derniere_seconde / 60) {
+            kprintf("\n[%lu s depuis l'activation du timer]\n> ", secondes);
+        }
+        derniere_seconde = secondes;
+
+        /* Piège classique : si une interruption arrive ENTRE le test de la
+         * file et le HLT, on dormirait avec un caractère en attente. "sti; hlt"
+         * est atomique : STI ne prend effet qu'après l'instruction suivante. */
+        __asm__ volatile ("cli");
+        if (entree_vide()) {
+            __asm__ volatile ("sti; hlt");
+        } else {
+            __asm__ volatile ("sti");
+        }
+    }
+}
+
 /* Le point d'entrée (voir ENTRY(kmain) dans linker.ld). */
 void kmain(void) {
     serial_init();   /* En tout premier : c'est notre filet de sécurité. */
@@ -376,9 +415,21 @@ void kmain(void) {
     kheap_init();
     demo_kheap();
 
+    /* --- Interruptions matérielles --- */
+    kprintf("\n");
+    pic_init();                  /* IRQ 0-15 -> vecteurs 32-47, tout masqué   */
+    pit_init();                  /* IRQ 0 : timer à 100 Hz                    */
+    clavier_init();              /* IRQ 1 : clavier PS/2                      */
+    serial_activer_reception();  /* IRQ 4 : caractères reçus sur le port série */
+    __asm__ volatile ("sti");    /* "Set Interrupt flag" : on ouvre les vannes ! */
+    kprintf("Interruptions activees (PIC, timer %d Hz, clavier, serie).\n", PIT_FREQUENCE);
+
+    uint64_t avant = pit_ticks();
+    attendre_ms(1000);
+    kprintf("attendre_ms(1000) : %lu tics ecoules (attendu ~%d)\n",
+            pit_ticks() - avant, PIT_FREQUENCE);
+
     declencher_test();
 
-    fb_set_couleur(0xFF, 0xD0, 0x60);
-    kprintf("\nFin de kmain : le CPU est mis en pause.\n");
-    arreter();
+    boucle_principale();
 }
