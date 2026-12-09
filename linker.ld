@@ -25,25 +25,35 @@ SECTIONS
      * ce qui donne un code plus compact. */
     . = 0xffffffff80000000;
 
+    /* Les symboles debut_xxx / fin_xxx ci-dessous ne prennent aucune place :
+     * ce sont des étiquettes d'adresse que le C peut lire (voir vmm.c), pour
+     * savoir où commence et finit chaque partie du noyau. */
+    debut_requetes = .;
     .limine_requests : {
         KEEP(*(.limine_requests_start))
         KEEP(*(.limine_requests))
         KEEP(*(.limine_requests_end))
     } :limine_requests
+    fin_requetes = .;
 
     /* Chaque segment commence sur une nouvelle page (4 Kio), sinon on ne
      * pourrait pas leur donner des permissions différentes. */
     . = ALIGN(CONSTANT(MAXPAGESIZE));
+    debut_text = .;
     .text : {
         *(.text .text.*)
     } :text
+    fin_text = .;
 
     . = ALIGN(CONSTANT(MAXPAGESIZE));
+    debut_rodata = .;
     .rodata : {
         *(.rodata .rodata.*)
     } :rodata
+    fin_rodata = .;
 
     . = ALIGN(CONSTANT(MAXPAGESIZE));
+    debut_data = .;
     .data : {
         *(.data .data.*)
     } :data
@@ -55,6 +65,7 @@ SECTIONS
         *(.bss .bss.*)
         *(COMMON)
     } :data
+    fin_data = .;
 
     /* Sections inutiles pour nous (infos de déroulement de pile C++, notes). */
     /DISCARD/ : {

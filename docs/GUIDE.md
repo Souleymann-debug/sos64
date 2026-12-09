@@ -23,6 +23,7 @@ os64/
 │   ├── idt.c/.h        L'IDT et le gestionnaire C qui affiche un rapport d'exception
 │   ├── isr.S           Trampolines assembleur des 32 exceptions (sauvegarde des registres, iretq)
 │   ├── pmm.c/.h        Allocateur de pages physiques (bitmap, 1 bit par page de 4 Kio)
+│   ├── vmm.c/.h        Nos tables de pages (map/unmap/traduction, droits W^X par section)
 │   ├── fb.c/.h         Console texte dessinée pixel par pixel dans le framebuffer
 │   ├── font8x8.h       Police bitmap 8x8 (domaine public)
 │   ├── kprintf.c/.h    Un printf minimal (%s %c %d %u %x %p, préfixe l)
@@ -292,6 +293,7 @@ Détails : <https://wiki.osdev.org/GCC_Cross-Compiler>.
 2. ~~**IDT + gestionnaires d'exceptions**~~ : fait (`src/idt.c`, `src/isr.S`).
    Pour les voir en action : `make run TEST=div` (ou `pf`, `ud`, `gp`, `pile`).
 3. ~~**Allocateur de pages physiques**~~ : fait (`src/pmm.c`, bitmap). Test : `make run TEST=pmm`.
-4. **Pagination à toi** : tes propres tables, en t'aidant de la HHDM.
+4. ~~**Pagination à toi**~~ : fait (`src/vmm.c`). Tests : `make run TEST=unmap` (ou `rodata`, `nx`).
+   Reste à faire : récupérer la mémoire « bootloader récupérable » une fois qu'on n'en dépend plus.
 5. **Tas du noyau** (`kmalloc` / `kfree`).
 6. **Interruptions matérielles** : APIC (ou PIC 8259 pour commencer), timer, clavier PS/2.

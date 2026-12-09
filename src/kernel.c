@@ -20,6 +20,7 @@
 #include "gdt.h"
 #include "idt.h"
 #include "pmm.h"
+#include "vmm.h"
 
 /* ------------------------------------------------------------------------
  * Les requêtes Limine
@@ -51,6 +52,9 @@ REQUETE struct limine_memmap_request requete_memmap = {
 };
 REQUETE struct limine_hhdm_request requete_hhdm = {
     .id = LIMINE_HHDM_REQUEST_ID, .revision = 0
+};
+REQUETE struct limine_executable_address_request requete_adresse_noyau = {
+    .id = LIMINE_EXECUTABLE_ADDRESS_REQUEST_ID, .revision = 0
 };
 
 /* Marqueurs de début et de fin : Limine ne cherche les requêtes qu'entre eux. */
@@ -120,9 +124,30 @@ static void demo_pmm(void) {
             libres_avant == pmm_pages_libres() ? "aucune fuite" : "FUITE !");
 }
 
+/* Démonstration du VMM : on fabrique une adresse virtuelle de toutes pièces. */
+#define ADRESSE_DEMO 0xffffc00000000000ul   /* Zone libre de la moitié haute */
+static void demo_vmm(void) {
+    uint64_t phys = pmm_alloc();
+    vmm_map(ADRESSE_DEMO, phys, PTE_ECRITURE | PTE_NX);
+    kprintf("vmm_map 0x%lx -> phys 0x%lx, traduction : 0x%lx\n",
+            ADRESSE_DEMO, phys, vmm_traduire(ADRESSE_DEMO));
+
+    /* La même page physique est maintenant visible à DEUX adresses
+     * virtuelles : la nôtre et celle de la HHDM. On écrit par l'une... */
+    volatile uint64_t *ici = (volatile uint64_t *)ADRESSE_DEMO;
+    volatile uint64_t *via_hhdm = phys_vers_virt(phys);
+    *ici = 0xC0FFEE;
+    /* ...et on relit par l'autre. */
+    kprintf("Ecrit 0x%lx a 0x%lx, relu 0x%lx via la HHDM (%p)\n",
+            (uint64_t)0xC0FFEE, ADRESSE_DEMO, *via_hhdm, (void *)via_hhdm);
+
+    pmm_free(vmm_unmap(ADRESSE_DEMO));
+    kprintf("Apres vmm_unmap, traduction : 0x%lx (non mappee)\n", vmm_traduire(ADRESSE_DEMO));
+}
+
 /*
  * Exceptions volontaires, pour voir le gestionnaire en action.
- * Choisies à la compilation : make run TEST=div   (ou pf, ud, gp, pile, pmm)
+ * Choisies à la compilation : make run TEST=div   (ou pf, ud, gp, pile, pmm, unmap, rodata, nx)
  */
 static void declencher_test(void) {
 #if defined(TEST_div)
@@ -161,6 +186,21 @@ static void declencher_test(void) {
     }
     kprintf("  Tout libere : %lu pages libres (%s)\n", pmm_pages_libres(),
             pmm_pages_libres() == attendu ? "OK" : "ECHEC");
+#elif defined(TEST_unmap)
+    kprintf("\nTEST : lecture d'une page apres vmm_unmap...\n");
+    uint64_t phys = pmm_alloc();
+    vmm_map(ADRESSE_DEMO, phys, PTE_ECRITURE | PTE_NX);
+    *(volatile uint64_t *)ADRESSE_DEMO = 1;      /* OK : la page est mappée */
+    vmm_unmap(ADRESSE_DEMO);
+    (void)*(volatile uint64_t *)ADRESSE_DEMO;    /* Page fault : plus mappée */
+#elif defined(TEST_rodata)
+    kprintf("\nTEST : ecriture dans une constante (.rodata, lecture seule)...\n");
+    static const uint64_t constante = 42;
+    *(volatile uint64_t *)&constante = 0;   /* Page présente mais sans PTE_ECRITURE */
+#elif defined(TEST_nx)
+    kprintf("\nTEST : execution de donnees (page NX)...\n");
+    static uint8_t code[] = { 0xC3 };       /* 0xC3 = instruction RET */
+    ((void (*)(void))code)();               /* .data est NX : interdit d'exécuter */
 #elif defined(TEST_pile)
     kprintf("\nTEST : pile cassee -> double fault...\n");
     /* On fait pointer RSP vers une zone non mappée, puis on empile.
@@ -254,6 +294,15 @@ void kmain(void) {
     kprintf("\n");
     pmm_init(requete_memmap.response, requete_hhdm.response->offset);
     demo_pmm();
+
+    /* --- Gestionnaire de mémoire virtuelle : on quitte les tables de Limine --- */
+    if (requete_adresse_noyau.response == NULL) {
+        kprintf("ERREUR : adresse physique du noyau inconnue.\n");
+        arreter();
+    }
+    kprintf("\nCR3 avant (tables de Limine) = 0x%lx\n", lire_cr3() & ~0xFFFul);
+    vmm_init(requete_memmap.response, requete_adresse_noyau.response);
+    demo_vmm();
 
     declencher_test();
 
