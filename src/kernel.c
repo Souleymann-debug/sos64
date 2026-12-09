@@ -1,0 +1,152 @@
+/*
+ * kernel.c — Point d'entrée du noyau.
+ *
+ * Quand kmain() commence, Limine a DÉJÀ fait tout ceci pour nous :
+ *   - passé le CPU en mode long 64 bits (le "long mode") ;
+ *   - activé la pagination et mappé notre noyau à 0xffffffff80000000 ;
+ *   - mappé TOUTE la mémoire physique à partir d'un décalage (la "HHDM") ;
+ *   - installé une GDT valide et une pile (au moins 64 Kio) ;
+ *   - désactivé les interruptions (IF=0) ;
+ *   - rempli les "réponses" aux "requêtes" déclarées plus bas.
+ * Voir docs/GUIDE.md, section "Ce que Limine fait à ta place".
+ */
+#include <stdint.h>
+#include <stddef.h>
+#include <stdbool.h>
+#include "limine.h"
+#include "serial.h"
+#include "fb.h"
+#include "kprintf.h"
+
+/* ------------------------------------------------------------------------
+ * Les requêtes Limine
+ * ------------------------------------------------------------------------
+ * Le protocole Limine fonctionne par "requêtes" : on place dans le binaire
+ * des structures reconnaissables (grâce à des nombres magiques, les "ID").
+ * Avant de sauter dans kmain, Limine parcourt notre ELF, les trouve, et
+ * remplit leur champ ".response" avec un pointeur vers la réponse.
+ *
+ *  - "used" : interdit au compilateur de supprimer la variable (personne
+ *    ne semble l'écrire, puisque c'est Limine qui le fait "de l'extérieur").
+ *  - "volatile" : interdit au compilateur de supposer que .response vaut
+ *    toujours NULL (sa valeur initiale).
+ *  - "section" : range tout dans .limine_requests (voir linker.ld).
+ */
+#define REQUETE __attribute__((used, section(".limine_requests"))) static volatile
+
+/* Révision du protocole qu'on demande. Limine met la case [2] à 0 s'il la gère. */
+REQUETE uint64_t limine_base_revision[] = LIMINE_BASE_REVISION(6);
+
+REQUETE struct limine_framebuffer_request requete_fb = {
+    .id = LIMINE_FRAMEBUFFER_REQUEST_ID, .revision = 0
+};
+REQUETE struct limine_bootloader_info_request requete_info = {
+    .id = LIMINE_BOOTLOADER_INFO_REQUEST_ID, .revision = 0
+};
+REQUETE struct limine_memmap_request requete_memmap = {
+    .id = LIMINE_MEMMAP_REQUEST_ID, .revision = 0
+};
+REQUETE struct limine_hhdm_request requete_hhdm = {
+    .id = LIMINE_HHDM_REQUEST_ID, .revision = 0
+};
+
+/* Marqueurs de début et de fin : Limine ne cherche les requêtes qu'entre eux. */
+__attribute__((used, section(".limine_requests_start")))
+static volatile uint64_t marqueur_debut[] = LIMINE_REQUESTS_START_MARKER;
+__attribute__((used, section(".limine_requests_end")))
+static volatile uint64_t marqueur_fin[] = LIMINE_REQUESTS_END_MARKER;
+
+/* ------------------------------------------------------------------------ */
+
+/* Arrête le CPU pour de bon. HLT attend une interruption ; comme elles sont
+ * désactivées, on boucle par sécurité (une NMI peut quand même le réveiller). */
+__attribute__((noreturn)) static void arreter(void) {
+    for (;;) {
+        __asm__ volatile ("cli; hlt");
+    }
+}
+
+/* Lit un MSR (Model Specific Register), ici pour prouver qu'on est en 64 bits. */
+static uint64_t lire_msr(uint32_t msr) {
+    uint32_t bas, haut;
+    __asm__ volatile ("rdmsr" : "=a"(bas), "=d"(haut) : "c"(msr));
+    return ((uint64_t)haut << 32) | bas;
+}
+
+static uint64_t lire_cr0(void) { uint64_t v; __asm__ volatile ("mov %%cr0, %0" : "=r"(v)); return v; }
+static uint64_t lire_cr3(void) { uint64_t v; __asm__ volatile ("mov %%cr3, %0" : "=r"(v)); return v; }
+static uint64_t lire_cr4(void) { uint64_t v; __asm__ volatile ("mov %%cr4, %0" : "=r"(v)); return v; }
+
+static const char *nom_type_memoire(uint64_t type) {
+    switch (type) {
+    case LIMINE_MEMMAP_USABLE:                 return "utilisable";
+    case LIMINE_MEMMAP_RESERVED:               return "reservee";
+    case LIMINE_MEMMAP_ACPI_RECLAIMABLE:       return "ACPI recuperable";
+    case LIMINE_MEMMAP_ACPI_NVS:               return "ACPI NVS";
+    case LIMINE_MEMMAP_BAD_MEMORY:             return "defectueuse";
+    case LIMINE_MEMMAP_BOOTLOADER_RECLAIMABLE: return "bootloader (recuperable)";
+    case LIMINE_MEMMAP_EXECUTABLE_AND_MODULES: return "noyau et modules";
+    case LIMINE_MEMMAP_FRAMEBUFFER:            return "framebuffer";
+    case LIMINE_MEMMAP_RESERVED_MAPPED:        return "reservee (mappee)";
+    default:                                   return "inconnue";
+    }
+}
+
+/* Le point d'entrée (voir ENTRY(kmain) dans linker.ld). */
+void kmain(void) {
+    serial_init();   /* En tout premier : c'est notre filet de sécurité. */
+
+    if (!LIMINE_BASE_REVISION_SUPPORTED(limine_base_revision)) {
+        serial_puts("ERREUR : revision du protocole Limine non supportee.\n");
+        arreter();
+    }
+
+    if (requete_fb.response != NULL && requete_fb.response->framebuffer_count > 0) {
+        fb_init(requete_fb.response->framebuffers[0]);
+    } else {
+        serial_puts("Attention : pas de framebuffer, sortie serie uniquement.\n");
+    }
+
+    fb_set_couleur(0x7F, 0xFF, 0x7F);
+    kprintf("Bonjour depuis mon noyau 64 bits !\n\n");
+    fb_set_couleur(0xE0, 0xE0, 0xE0);
+
+    if (requete_info.response != NULL) {
+        kprintf("Demarre par : %s %s\n", requete_info.response->name,
+                requete_info.response->version);
+    }
+
+    /* Preuves que le CPU est bien en mode long avec pagination. */
+    uint64_t efer = lire_msr(0xC0000080);
+    kprintf("EFER.LMA (mode long actif)   = %lu\n", (efer >> 10) & 1);
+    kprintf("CR0.PG (pagination)          = %lu\n", (lire_cr0() >> 31) & 1);
+    kprintf("CR4.PAE (requis en 64 bits)  = %lu\n", (lire_cr4() >> 5) & 1);
+    kprintf("CR3 (table PML4, physique)   = 0x%lx\n", lire_cr3() & ~0xFFFul);
+    kprintf("Adresse de kmain (virtuelle) = %p\n", (void *)kmain);
+
+    if (requete_hhdm.response != NULL) {
+        kprintf("Decalage HHDM                = 0x%lx\n", requete_hhdm.response->offset);
+    }
+
+    if (requete_fb.response != NULL && requete_fb.response->framebuffer_count > 0) {
+        struct limine_framebuffer *fb = requete_fb.response->framebuffers[0];
+        kprintf("Framebuffer : %lux%lu, %u bits/pixel, a %p\n",
+                fb->width, fb->height, fb->bpp, fb->address);
+    }
+
+    if (requete_memmap.response != NULL) {
+        uint64_t total_utilisable = 0;
+        kprintf("\nCarte memoire (%lu entrees) :\n", requete_memmap.response->entry_count);
+        for (uint64_t i = 0; i < requete_memmap.response->entry_count; i++) {
+            struct limine_memmap_entry *e = requete_memmap.response->entries[i];
+            kprintf("  0x%lx - 0x%lx  %s\n", e->base, e->base + e->length,
+                    nom_type_memoire(e->type));
+            if (e->type == LIMINE_MEMMAP_USABLE) total_utilisable += e->length;
+        }
+        kprintf("Memoire utilisable : %lu Mio\n", total_utilisable / (1024 * 1024));
+    }
+
+    fb_set_couleur(0xFF, 0xD0, 0x60);
+    kprintf("\nFin de kmain : le CPU est mis en pause.\n");
+    arreter();
+}
