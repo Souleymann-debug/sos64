@@ -143,11 +143,15 @@ void gestionnaire_interruption(struct cadre_interruption *c) {
      * envoyer d'EOI (sauf au maître pour une IRQ 15 fantôme). */
     if (pic_irq_fantome(irq)) return;
 
-    if (gestionnaires_irq[irq] != NULL) gestionnaires_irq[irq](c);
-
-    /* "End Of Interrupt" : on prévient le PIC qu'on a fini. Sans ça, il
-     * n'enverra plus jamais d'interruption de priorité égale ou inférieure. */
+    /* "End Of Interrupt" : on prévient le PIC. Sans ça, il n'enverra plus
+     * jamais d'interruption de priorité égale ou inférieure.
+     * On l'envoie AVANT d'appeler le gestionnaire : celui du timer peut
+     * changer de tâche, et la nouvelle tâche ne repassera peut-être jamais
+     * par ici. Sans danger : les interruptions restent coupées (IF = 0)
+     * jusqu'au IRETQ, le PIC ne peut donc pas nous ré-interrompre. */
     pic_eoi(irq);
+
+    if (gestionnaires_irq[irq] != NULL) gestionnaires_irq[irq](c);
 }
 
 static void gestionnaire_exception(struct cadre_interruption *c) {

@@ -13,6 +13,7 @@
 #include "io.h"
 #include "idt.h"
 #include "pic.h"
+#include "tache.h"
 
 #define PIT_HORLOGE  1193182
 #define PIT_CANAL0   0x40
@@ -24,6 +25,7 @@ static volatile uint64_t ticks = 0;
 static void sur_tic(struct cadre_interruption *c) {
     (void)c;
     ticks++;
+    ordonnanceur_tic();   /* Préemption : peut-être une autre tâche au retour ! */
 }
 
 void pit_init(void) {

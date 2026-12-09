@@ -114,7 +114,7 @@ void kheap_init(void) {
     kprintf("KHEAP : tas cree a 0x%lx (%lu Kio)\n", DEBUT_TAS, (fin_tas - DEBUT_TAS) / 1024);
 }
 
-void *kmalloc(size_t demande) {
+static void *kmalloc_interne(size_t demande) {
     if (demande == 0 || demande > TAILLE_MAX_TAS) return NULL;
     uint64_t besoin = arrondi16(demande + TAILLE_ENTETE + TAILLE_PIED);
 
@@ -141,7 +141,7 @@ void *kmalloc(size_t demande) {
     return NULL;
 }
 
-void kfree(void *ptr) {
+static void kfree_interne(void *ptr) {
     if (ptr == NULL) return;
     struct entete *b = (struct entete *)((uint8_t *)ptr - TAILLE_ENTETE);
 
@@ -180,6 +180,31 @@ void kfree(void *ptr) {
         }
     }
     ecrire_bloc(b, t, false);
+}
+
+/* Le tas est partagé par toutes les tâches : si le timer changeait de tâche
+ * au milieu d'un découpage de bloc, le tas serait corrompu. On coupe donc
+ * les interruptions pendant chaque opération (même principe que kprintf). */
+static inline uint64_t verrouiller(void) {
+    uint64_t rflags;
+    __asm__ volatile ("pushfq; popq %0; cli" : "=r"(rflags) : : "memory");
+    return rflags;
+}
+static inline void deverrouiller(uint64_t rflags) {
+    if (rflags & (1 << 9)) __asm__ volatile ("sti" : : : "memory");
+}
+
+void *kmalloc(size_t taille) {
+    uint64_t f = verrouiller();
+    void *p = kmalloc_interne(taille);
+    deverrouiller(f);
+    return p;
+}
+
+void kfree(void *ptr) {
+    uint64_t f = verrouiller();
+    kfree_interne(ptr);
+    deverrouiller(f);
 }
 
 bool kheap_verifier(void) {

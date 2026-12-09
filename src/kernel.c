@@ -25,6 +25,7 @@
 #include "pic.h"
 #include "pit.h"
 #include "clavier.h"
+#include "tache.h"
 
 /* ------------------------------------------------------------------------
  * Les requêtes Limine
@@ -284,6 +285,46 @@ static void declencher_test(void) {
 #endif
 }
 
+/* --- Démonstration du multitâche --- */
+
+/* Une tâche "polie" : elle travaille un peu puis s'endort (rend le CPU). */
+static void tache_compteur(void *argument) {
+    uint64_t pause_ms = (uint64_t)argument;
+    for (int i = 1; i <= 5; i++) {
+        kprintf("[%s] tour %d/5 (tic %lu)\n", tache_nom(), i, pit_ticks());
+        tache_dormir(pause_ms);
+    }
+    kprintf("[%s] termine\n", tache_nom());
+}   /* En revenant, la tâche se termine toute seule (voir tache_trampoline) */
+
+/* Une tâche "égoïste" : elle calcule 2 secondes SANS JAMAIS rendre la main.
+ * Sans préemption, tout le système serait gelé pendant ce temps. */
+static void tache_calcul(void *argument) {
+    (void)argument;
+    uint64_t fin = pit_ticks() + 2 * PIT_FREQUENCE;
+    volatile uint64_t iterations = 0;
+    while (pit_ticks() < fin) iterations++;
+    kprintf("[calcul] 2 s de calcul sans jamais ceder : %lu iterations\n", (uint64_t)iterations);
+}
+
+static void demo_multitache(void) {
+    kprintf("\n");
+    taches_init();
+    tache_creer("lent",   tache_compteur, (void *)500);
+    tache_creer("rapide", tache_compteur, (void *)200);
+    tache_creer("calcul", tache_calcul, NULL);
+    kprintf("Multitache : 3 taches creees, ordonnanceur round-robin a %d Hz\n", PIT_FREQUENCE);
+    taches_lister();
+
+    /* kmain est une tâche comme les autres : elle dort pendant que les
+     * autres travaillent, et vérifie de temps en temps si elles ont fini. */
+    while (taches_actives() > 1) tache_dormir(100);
+    tache_ceder();   /* Laisse l'ordonnanceur libérer les piles des tâches finies */
+    kprintf("Toutes les taches sont terminees.\n");
+    taches_lister();
+    kheap_stats();   /* Leurs piles (16 Kio chacune) ont bien été rendues au tas */
+}
+
 /*
  * La "tâche inactive" (idle) : le CPU dort avec HLT, et chaque interruption
  * (tic du timer, touche...) le réveille. On affiche alors ce qui a été tapé,
@@ -431,5 +472,6 @@ void kmain(void) {
 
     declencher_test();
 
+    demo_multitache();
     boucle_principale();
 }
