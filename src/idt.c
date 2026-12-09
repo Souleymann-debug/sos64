@@ -10,6 +10,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include "cpu.h"
 #include "idt.h"
 #include "gdt.h"
 #include "kprintf.h"
@@ -86,12 +87,6 @@ static const char *noms_exceptions[32] = {
     "Reserve", "Reserve", "Reserve", "Reserve", "Reserve", "Reserve",
     "Reserve", "VMM communication (#VC)", "Securite (#SX)", "Reserve",
 };
-
-static uint64_t lire_cr2(void) {
-    uint64_t v;
-    __asm__ volatile ("mov %%cr2, %0" : "=r"(v));
-    return v;
-}
 
 /* Le code d'erreur d'un page fault est un ensemble de bits : on le traduit. */
 static void expliquer_page_fault(uint64_t code) {
