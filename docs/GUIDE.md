@@ -17,7 +17,11 @@ os64/
 ├── limine.conf         Configuration du bootloader (menu, chemin du noyau)
 ├── include/limine.h    En-tête officiel du protocole Limine (licence 0BSD)
 ├── src/
-│   ├── kernel.c        Point d'entrée kmain() + les "requêtes" Limine
+│   ├── kernel.c        Point d'entrée kmain() : requêtes Limine, initialisations, puis le shell
+│   ├── shell.c/.h      Le mini-shell : lecture de ligne, découpage en mots, table de commandes
+│   ├── demo.c/.h       Les démonstrations (commande `demo`) et les tests `make run TEST=...`
+│   ├── boot.h          Infos fournies par Limine, partagées (carte mémoire, framebuffer...)
+│   ├── cpu.h           Accès aux registres système : MSR, CR0-CR4, CPUID, arreter()
 │   ├── serial.c/.h     Pilote du port série COM1 (notre console de debug)
 │   ├── gdt.c/.h        Notre GDT (segments ring 0 / ring 3) et notre TSS (piles d'interruption)
 │   ├── idt.c/.h        L'IDT et le gestionnaire C qui affiche un rapport d'exception
@@ -32,9 +36,9 @@ os64/
 │   ├── contexte.S      Changement de contexte (bascule de pile) et trampoline des tâches neuves
 │   ├── fb.c/.h         Console texte dessinée pixel par pixel dans le framebuffer
 │   ├── font8x8.h       Police bitmap 8x8 (domaine public)
-│   ├── kprintf.c/.h    Un printf minimal (%s %c %d %u %x %p, préfixe l)
-│   ├── string.c/.h     memcpy, memset, memmove, memcmp, strlen
-│   └── io.h            outb/inb : instructions IN/OUT en assembleur en ligne
+│   ├── kprintf.c/.h    Un printf minimal (%s %c %d %u %x %p, préfixe l, largeur %-8s / %5lu)
+│   ├── string.c/.h     memcpy, memset, memmove, memcmp, strlen, strcmp
+│   └── io.h            outb/inb/outw : instructions IN/OUT en assembleur en ligne
 └── docs/GUIDE.md       Ce document
 ```
 
@@ -117,22 +121,24 @@ make clean      # supprime build/ et l'ISO
 Tu dois voir dans ton **terminal** (port série) et dans la **fenêtre QEMU** :
 
 ```
-Bonjour depuis mon noyau 64 bits !
+sos64 - noyau 64 bits
 
-Demarre par : Limine 11.4.1
-EFER.LMA (mode long actif)   = 1
-CR0.PG (pagination)          = 1
-CR4.PAE (requis en 64 bits)  = 1
-CR3 (table PML4, physique)   = 0xff7d000
-Adresse de kmain (virtuelle) = 0xffffffff80001430
-Decalage HHDM                = 0xffff800000000000
-Framebuffer : 1280x800, 32 bits/pixel, a 0xffff8000fd000000
+[ok] GDT + TSS
+[ok] IDT : 32 exceptions + 16 IRQ
+...
+[ok] Multitache
 
-Carte memoire (20 entrees) :
-  0x1000 - 0x61000  bootloader (recuperable)
+Bienvenue dans sos64. Tape 'aide' pour la liste des commandes.
+sos64> aide
+Commandes disponibles :
+  aide        affiche cette liste
+  ps          liste les taches
+  mem         memoire physique et tas
   ...
-Memoire utilisable : 254 Mio
 ```
+
+Tu peux taper dans la fenêtre QEMU (clavier AZERTY) **ou** dans le terminal
+(le port série arrive dans la même file d'entrée).
 
 Testé de mon côté sur Ubuntu 24.04, Clang 18, QEMU 8.2, Limine 11.4.1, en BIOS et en UEFI.
 
@@ -305,6 +311,9 @@ Détails : <https://wiki.osdev.org/GCC_Cross-Compiler>.
 6. ~~**Interruptions matérielles**~~ : fait avec le PIC 8259, le timer PIT et le clavier PS/2.
    Tape dans la fenêtre QEMU (clavier AZERTY) ou dans le terminal (port série).
 7. ~~**Multitâche**~~ : fait (`src/tache.c`, `src/contexte.S`), tâches noyau préemptées à chaque tic.
-8. **Mini-shell** : lire des lignes au clavier et exécuter des commandes (`aide`, `ps`, `mem`...).
+8. ~~**Mini-shell**~~ : fait (`src/shell.c`). Tape `aide` au démarrage. Les démos d'avant
+   sont devenues des commandes : `demo pmm`, `demo vmm`, `demo tas`, `demo taches`, `demo int3`.
+   Ajouter une commande = écrire une fonction `cmd_xxx(argc, argv)` et ajouter une ligne
+   au tableau `commandes[]`.
 9. **APIC** à la place du PIC (indispensable pour le multi-cœurs).
 10. **Mode utilisateur (ring 3)** et appels système.

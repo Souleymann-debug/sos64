@@ -204,9 +204,9 @@ void taches_lister(void) {
     static const char *noms_etats[] = { "prete", "endormie", "terminee" };
     uint64_t f = couper_interruptions();
     struct tache *t = courante;
-    kprintf("  ID  ETAT       TICS CPU  NOM\n");
+    kprintf("  ID  ETAT      TICS CPU  NOM\n");
     do {
-        kprintf("  %d   %s   %lu   %s%s\n", t->id, noms_etats[t->etat], t->tics_cpu,
+        kprintf("  %-3d %-9s %8lu  %s%s\n", t->id, noms_etats[t->etat], t->tics_cpu,
                 t->nom, t == courante ? " (courante)" : "");
         t = t->suivante;
     } while (t != courante);

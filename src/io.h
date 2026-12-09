@@ -15,6 +15,11 @@ static inline void outb(uint16_t port, uint8_t valeur) {
     __asm__ volatile ("outb %0, %1" : : "a"(valeur), "Nd"(port) : "memory");
 }
 
+/* Écrit un mot de 16 bits sur un port. */
+static inline void outw(uint16_t port, uint16_t valeur) {
+    __asm__ volatile ("outw %0, %1" : : "a"(valeur), "Nd"(port) : "memory");
+}
+
 /* Lit un octet depuis un port. */
 static inline uint8_t inb(uint16_t port) {
     uint8_t valeur;

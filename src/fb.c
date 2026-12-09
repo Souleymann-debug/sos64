@@ -97,3 +97,12 @@ void fb_putc(char c) {
         ligne = nb_lignes - 1;
     }
 }
+
+void fb_effacer(void) {
+    if (!ecran) return;
+    for (size_t y = 0; y < ecran->height; y++)
+        for (size_t x = 0; x < ecran->width; x++)
+            mettre_pixel(x, y, couleur_fond);
+    colonne = 0;
+    ligne = 0;
+}
