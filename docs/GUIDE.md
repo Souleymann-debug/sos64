@@ -19,6 +19,7 @@ os64/
 ├── src/
 │   ├── kernel.c        Point d'entrée kmain() + les "requêtes" Limine
 │   ├── serial.c/.h     Pilote du port série COM1 (notre console de debug)
+│   ├── gdt.c/.h        Notre GDT (segments ring 0 / ring 3) et notre TSS (piles d'interruption)
 │   ├── fb.c/.h         Console texte dessinée pixel par pixel dans le framebuffer
 │   ├── font8x8.h       Police bitmap 8x8 (domaine public)
 │   ├── kprintf.c/.h    Un printf minimal (%s %c %d %u %x %p, préfixe l)
@@ -282,7 +283,7 @@ Détails : <https://wiki.osdev.org/GCC_Cross-Compiler>.
 
 ## 9. Prochaines étapes, dans l'ordre que je te conseille
 
-1. **GDT + TSS à toi** (court, et prépare la suite).
+1. ~~**GDT + TSS à toi**~~ : fait (`src/gdt.c`).
 2. **IDT + gestionnaires d'exceptions** : afficher "Page fault à l'adresse X" au
    lieu d'un triple fault. Ça change complètement le confort de développement.
 3. **Allocateur de pages physiques** (bitmap ou liste libre) à partir de la carte mémoire.
