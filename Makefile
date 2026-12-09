@@ -47,18 +47,36 @@ CFLAGS := -std=gnu11 -O2 -g -Wall -Wextra \
 
 LDFLAGS := -m elf_x86_64 -nostdlib -static -z max-page-size=0x1000 -T linker.ld
 
+# Exception de test à déclencher (voir declencher_test() dans kernel.c) :
+#   make run TEST=div | pf | ud | gp | pile
+TEST ?=
+ifneq ($(TEST),)
+    CFLAGS += -DTEST_$(TEST)
+endif
+
 # --- Fichiers ----------------------------------------------------------------
 SRCS := $(wildcard src/*.c)
-OBJS := $(patsubst src/%.c,build/%.o,$(SRCS))
+ASMS := $(wildcard src/*.S)
+OBJS := $(patsubst src/%.c,build/%.o,$(SRCS)) $(patsubst src/%.S,build/%.S.o,$(ASMS))
 KERNEL := build/kernel.elf
 ISO := os64.iso
 
-.PHONY: all run run-uefi clean distclean
+.PHONY: all run run-uefi clean distclean FORCE
 all: $(ISO)
 
-# Compilation de chaque .c en .o
-build/%.o: src/%.c Makefile
+# Mémorise les options de compilation : si elles changent (ex. TEST=pf),
+# tout est recompilé. Sans ça, make croirait que rien n'a changé.
+build/cflags.txt: FORCE
 	@mkdir -p build
+	@echo '$(CC) $(CFLAGS)' | cmp -s - $@ || echo '$(CC) $(CFLAGS)' > $@
+
+# Compilation de chaque .c en .o
+build/%.o: src/%.c Makefile build/cflags.txt
+	$(CC) $(CFLAGS) -c $< -o $@
+
+# Assembleur : le .S (S majuscule) passe par le préprocesseur C, puis par
+# l'assembleur intégré au compilateur.
+build/%.S.o: src/%.S Makefile build/cflags.txt
 	$(CC) $(CFLAGS) -c $< -o $@
 
 # Édition de liens : tous les .o -> un seul ELF, placé selon linker.ld
