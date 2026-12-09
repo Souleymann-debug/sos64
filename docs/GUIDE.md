@@ -22,6 +22,7 @@ os64/
 │   ├── gdt.c/.h        Notre GDT (segments ring 0 / ring 3) et notre TSS (piles d'interruption)
 │   ├── idt.c/.h        L'IDT et le gestionnaire C qui affiche un rapport d'exception
 │   ├── isr.S           Trampolines assembleur des 32 exceptions (sauvegarde des registres, iretq)
+│   ├── pmm.c/.h        Allocateur de pages physiques (bitmap, 1 bit par page de 4 Kio)
 │   ├── fb.c/.h         Console texte dessinée pixel par pixel dans le framebuffer
 │   ├── font8x8.h       Police bitmap 8x8 (domaine public)
 │   ├── kprintf.c/.h    Un printf minimal (%s %c %d %u %x %p, préfixe l)
@@ -290,7 +291,7 @@ Détails : <https://wiki.osdev.org/GCC_Cross-Compiler>.
 1. ~~**GDT + TSS à toi**~~ : fait (`src/gdt.c`).
 2. ~~**IDT + gestionnaires d'exceptions**~~ : fait (`src/idt.c`, `src/isr.S`).
    Pour les voir en action : `make run TEST=div` (ou `pf`, `ud`, `gp`, `pile`).
-3. **Allocateur de pages physiques** (bitmap ou liste libre) à partir de la carte mémoire.
+3. ~~**Allocateur de pages physiques**~~ : fait (`src/pmm.c`, bitmap). Test : `make run TEST=pmm`.
 4. **Pagination à toi** : tes propres tables, en t'aidant de la HHDM.
 5. **Tas du noyau** (`kmalloc` / `kfree`).
 6. **Interruptions matérielles** : APIC (ou PIC 8259 pour commencer), timer, clavier PS/2.

@@ -48,7 +48,7 @@ CFLAGS := -std=gnu11 -O2 -g -Wall -Wextra \
 LDFLAGS := -m elf_x86_64 -nostdlib -static -z max-page-size=0x1000 -T linker.ld
 
 # Exception de test à déclencher (voir declencher_test() dans kernel.c) :
-#   make run TEST=div | pf | ud | gp | pile
+#   make run TEST=div | pf | ud | gp | pile | pmm
 TEST ?=
 ifneq ($(TEST),)
     CFLAGS += -DTEST_$(TEST)

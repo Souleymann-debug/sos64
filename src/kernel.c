@@ -19,6 +19,7 @@
 #include "kprintf.h"
 #include "gdt.h"
 #include "idt.h"
+#include "pmm.h"
 
 /* ------------------------------------------------------------------------
  * Les requêtes Limine
@@ -94,9 +95,34 @@ static const char *nom_type_memoire(uint64_t type) {
     }
 }
 
+/* Petite démonstration (et vérification) de l'allocateur physique. */
+static void demo_pmm(void) {
+    uint64_t libres_avant = pmm_pages_libres();
+    uint64_t a = pmm_alloc(), b = pmm_alloc(), c = pmm_alloc();
+    kprintf("pmm_alloc x3 : 0x%lx 0x%lx 0x%lx\n", a, b, c);
+
+    /* On écrit dans la page b à travers la HHDM, puis on relit. */
+    uint64_t *v = phys_vers_virt(b);
+    for (int i = 0; i < 512; i++) v[i] = 0x0123456789abcdefull + i;   /* 512 x 8 = 4096 */
+    bool ok = true;
+    for (int i = 0; i < 512; i++) ok = ok && (v[i] == 0x0123456789abcdefull + i);
+    kprintf("Ecriture/lecture de la page 0x%lx via %p : %s\n", b, (void *)v, ok ? "OK" : "ECHEC");
+
+    pmm_free(b);
+    uint64_t d = pmm_alloc();
+    kprintf("Apres pmm_free(b), pmm_alloc -> 0x%lx (%s)\n", d, d == b ? "page reutilisee" : "autre page");
+
+    pmm_free(a);
+    pmm_free(c);
+    pmm_free(d);
+    pmm_free(d);   /* Volontaire : doit être détecté. */
+    kprintf("Pages libres : %lu avant, %lu apres (%s)\n", libres_avant, pmm_pages_libres(),
+            libres_avant == pmm_pages_libres() ? "aucune fuite" : "FUITE !");
+}
+
 /*
  * Exceptions volontaires, pour voir le gestionnaire en action.
- * Choisies à la compilation : make run TEST=div   (ou pf, ud, gp, pile)
+ * Choisies à la compilation : make run TEST=div   (ou pf, ud, gp, pile, pmm)
  */
 static void declencher_test(void) {
 #if defined(TEST_div)
@@ -115,6 +141,26 @@ static void declencher_test(void) {
     /* En x86_64, les bits 48-63 d'une adresse doivent recopier le bit 47.
      * 0x8000000000000000 viole cette règle -> #GP (et non #PF). */
     *(volatile uint64_t *)0x8000000000000000ul = 1;
+#elif defined(TEST_pmm)
+    /* Épuise TOUTE la RAM libre, vérifie le compte, puis rend tout.
+     * On chaîne les pages entre elles (chaque page stocke l'adresse de la
+     * précédente) : pas besoin de tableau pour s'en souvenir. */
+    kprintf("\nTEST : epuisement complet du PMM...\n");
+    uint64_t attendu = pmm_pages_libres(), compte = 0, precedente = 0, p;
+    while ((p = pmm_alloc()) != 0) {
+        *(uint64_t *)phys_vers_virt(p) = precedente;
+        precedente = p;
+        compte++;
+    }
+    kprintf("  %lu pages allouees (attendu %lu) : %s\n", compte, attendu,
+            compte == attendu ? "OK" : "ECHEC");
+    while (precedente != 0) {
+        uint64_t suivante = *(uint64_t *)phys_vers_virt(precedente);
+        pmm_free(precedente);
+        precedente = suivante;
+    }
+    kprintf("  Tout libere : %lu pages libres (%s)\n", pmm_pages_libres(),
+            pmm_pages_libres() == attendu ? "OK" : "ECHEC");
 #elif defined(TEST_pile)
     kprintf("\nTEST : pile cassee -> double fault...\n");
     /* On fait pointer RSP vers une zone non mappée, puis on empile.
@@ -199,6 +245,15 @@ void kmain(void) {
         }
         kprintf("Memoire utilisable : %lu Mio\n", total_utilisable / (1024 * 1024));
     }
+
+    /* --- Gestionnaire de mémoire physique --- */
+    if (requete_memmap.response == NULL || requete_hhdm.response == NULL) {
+        kprintf("ERREUR : carte memoire ou HHDM absente, impossible de continuer.\n");
+        arreter();
+    }
+    kprintf("\n");
+    pmm_init(requete_memmap.response, requete_hhdm.response->offset);
+    demo_pmm();
 
     declencher_test();
 
