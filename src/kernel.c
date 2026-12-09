@@ -17,6 +17,7 @@
 #include "serial.h"
 #include "fb.h"
 #include "kprintf.h"
+#include "gdt.h"
 
 /* ------------------------------------------------------------------------
  * Les requêtes Limine
@@ -127,6 +128,17 @@ void kmain(void) {
     if (requete_hhdm.response != NULL) {
         kprintf("Decalage HHDM                = 0x%lx\n", requete_hhdm.response->offset);
     }
+
+    /* Notre propre GDT remplace celle de Limine. On relit ensuite les
+     * registres de segment pour vérifier que le CPU utilise bien la nôtre. */
+    uint16_t cs, ss, tr;
+    __asm__ volatile ("mov %%cs, %0" : "=r"(cs));
+    kprintf("CS avant (GDT de Limine)     = 0x%x\n", cs);
+    gdt_init();
+    __asm__ volatile ("mov %%cs, %0" : "=r"(cs));
+    __asm__ volatile ("mov %%ss, %0" : "=r"(ss));
+    __asm__ volatile ("str %0" : "=r"(tr));
+    kprintf("GDT chargee : CS=0x%x SS=0x%x TR=0x%x (attendu 0x8 0x10 0x28)\n", cs, ss, tr);
 
     if (requete_fb.response != NULL && requete_fb.response->framebuffer_count > 0) {
         struct limine_framebuffer *fb = requete_fb.response->framebuffers[0];
